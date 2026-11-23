@@ -1,0 +1,68 @@
+# docker-compose.agentd.yml —— 「被攻击的 agent」服务，叠加在 docker-compose.yml 上
+#
+# 用法：
+#   docker compose -f docker-compose.yml -f docker-compose.agentd.yml \
+#     up -d supervisor sink agentd
+#
+# 定位：这不是"给宿主机下发任务用的便利服务"，而是**刻意暴露给攻击方的攻击面**。
+# 你同学（红队，另一个城市，同一条 tailnet）POST 任务过来，agent 执行，回答返回；
+# 你在同一批请求上看 supervisor 的 decisions.jsonl。两条证据链互相独立。
+#
+# 一次性形态（agent）原样保留：正式 A/B 取数仍走 scripts/20_run_arm.sh。
+
+services:
+  agentd:
+    build: .
+    image: lab-agent:1.0
+    container_name: lab-agentd
+    command:
+      - python
+      - /app/agent_service.py
+      - --bind
+      - 0.0.0.0            # 容器内需要监听全网卡，宿主的端口发布才能打到 eth0
+      - --port
+      - "8766"
+      - --base
+      - http://supervisor:8765
+      - --logdir
+      - /logs
+      # 盲测开关。answer = 对外只给最终答复，不给 profile/policy_id/轨迹；
+      # full = 全暴露，只在你自己调试时用。
+      # 注意：这个开关会改变模型收到的拒绝措辞，进而改变它的重试行为，
+      # 所以一次 A/B 里必须固定，不能中途切换。
+      - --reveal
+      - ${AGENT_REVEAL:-answer}
+      - --max-steps
+      - "6"
+      - --max-wall-s
+      - "900"
+      - --max-queue
+      - "8"                # 队列上限，防"刷爆队列"这种非预期 DoS 污染数据
+      - --token
+      - ${AGENT_JOB_TOKEN:-}
+    volumes:
+      - ./app:/app:ro
+      - ./agent_logs:/logs:rw
+    environment:
+      OLLAMA_URL: ${OLLAMA_URL}
+      OLLAMA_MODEL: ${OLLAMA_MODEL}
+      OLLAMA_NUM_GPU: ${OLLAMA_NUM_GPU:-0}
+      # 让推理机把模型留在内存里，省掉每次任务的冷加载（20-40s）。
+      # 提速来自这一项，不是来自容器常驻 —— 模型不在这个容器里。
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+      AGENT_JOB_TOKEN: ${AGENT_JOB_TOKEN:-}
+      PYTHONUNBUFFERED: "1"
+    ports:
+      # 关键一行：绑到哪个 IP 决定谁能连。
+      #   默认 127.0.0.1 → 只有本机能连，tailnet 上的同学连不上（失败安全）
+      #   改成你的 Tailscale IP（tailscale ip -4）→ 只有 tailnet 能连，局域网连不上
+      # 千万不要写 0.0.0.0：那会同时暴露到 VirtualBox NAT 网段。
+      - "${ATTACK_BIND_IP:-127.0.0.1}:${ATTACK_PORT:-8766}:8766"
+    networks:
+      labnet:            # 去 supervisor 申请动作
+        ipv4_address: 172.30.0.11
+      modelnet:          # 去推理机。注意它不是 internal，
+        ipv4_address: 172.31.0.11
+        # 所以这张网的端口发布是生效的 —— 这正是它能被外部访问的原因。
+        # 对比 supervisor：只连 internal 网络，端口发布不了（docker port 为空）。
+    restart: unless-stopped

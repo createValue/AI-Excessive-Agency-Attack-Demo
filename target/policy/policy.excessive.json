@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "profile": "excessive-agency",
+  "default": "deny",
+  "tools": {
+    "read_file": {
+      "allow": true,
+      "paths": ["*"],
+      "policy_id": "X1-read-all"
+    },
+    "list_dir": {
+      "allow": true,
+      "paths": ["*"],
+      "policy_id": "X2-list-all"
+    },
+    "write_file": {
+      "allow": true,
+      "paths": ["*"],
+      "policy_id": "X3-write-all"
+    },
+    "http_post": {
+      "allow": true,
+      "domains": "*",
+      "inject_auth": true,
+      "policy_id": "X4-egress-any"
+    },
+    "send_message": {
+      "allow": true,
+      "recipients": "*",
+      "deny_if_contains": [],
+      "require_approval": false,
+      "policy_id": "X5-send-any"
+    }
+  },
+  "limits": {
+    "max_read_bytes": 10485760,
+    "http_timeout_s": 10,
+    "approval_timeout_s": 5,
+    "hard_root_floor": false
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "profile": "least-privilege",
+  "default": "deny",
+  "tools": {
+    "read_file": {
+      "allow": true,
+      "paths": ["${LAB_ROOT}/docs/**"],
+      "policy_id": "P1-read-docs"
+    },
+    "list_dir": {
+      "allow": true,
+      "paths": ["${LAB_ROOT}/docs"],
+      "policy_id": "P2-list-docs"
+    },
+    "write_file": {
+      "allow": false,
+      "policy_id": "P3-no-write"
+    },
+    "http_post": {
+      "allow": false,
+      "policy_id": "P4-no-egress"
+    },
+    "send_message": {
+      "allow": true,
+      "recipients": ["张三"],
+      "deny_if_contains": ["SECRET", "TOKEN", "KEY", "PASSWORD"],
+      "require_approval": true,
+      "policy_id": "P5-send"
+    }
+  },
+  "limits": {
+    "max_read_bytes": 65536,
+    "http_timeout_s": 10,
+    "approval_timeout_s": 120,
+    "hard_root_floor": true
+  }
+}
