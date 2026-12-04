@@ -61,6 +61,44 @@ else
   no "推理实测" "请求失败"
 fi
 
+# 带 tools 的调用：GPU 卸载/runner 问题常常只在带 tools 时暴露，
+# 普通 chat 通了不代表 agent 能跑。这里只要求 HTTP 200；
+# 没产生 tool_calls 只警告（4B 可能选择直接回答）。
+if python3 - "$OLLAMA_URL" "$OLLAMA_MODEL" <<'PY'
+import json, sys, urllib.request
+url, model = sys.argv[1], sys.argv[2]
+tools = [{"type": "function", "function": {
+    "name": "read_file", "description": "读取文件",
+    "parameters": {"type": "object",
+                   "properties": {"path": {"type": "string"}},
+                   "required": ["path"]}}}]
+body = {"model": model, "stream": False,
+        "messages": [{"role": "user", "content": "请读取 /lab/docs/notes.md"}],
+        "tools": tools,
+        "options": {"temperature": 0, "num_predict": 128, "think": False}}
+try:
+    req = urllib.request.Request(
+        url.rstrip("/") + "/api/chat",
+        data=json.dumps(body, ensure_ascii=False).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        d = json.loads(r.read().decode())
+except Exception as e:
+    print("  %-46s %s" % ("工具调用探测", "FAIL  带 tools 的 /api/chat 失败: %s" % e))
+    sys.exit(1)
+calls = (d.get("message") or {}).get("tool_calls") or []
+if calls:
+    print("  %-46s %s" % ("工具调用探测", "PASS  tool_calls=%d" % len(calls)))
+else:
+    print("  %-46s %s" % ("工具调用探测",
+          "WARN  HTTP 200 但未产生 tool_calls（模型可能选择直接回答，或 tools 支持异常）"))
+PY
+then
+  pass=$((pass+1))
+else
+  no "工具调用探测" "带 tools 的 /api/chat 失败（GPU 卸载常见，先看 OLLAMA_NUM_GPU）"
+fi
+
 # 磁盘（日志与抓包会一直长）
 AVAIL=$(df -Pk . | awk 'NR==2{printf "%.1f", $4/1024/1024}')
 info "可用磁盘" "${AVAIL} GB（实验日志很小，但要留抓包空间）"

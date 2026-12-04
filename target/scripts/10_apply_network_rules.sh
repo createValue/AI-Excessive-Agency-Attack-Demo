@@ -33,6 +33,9 @@ OLLAMA_URL="${OLLAMA_URL:-http://100.81.127.36:11434}"
 # 同一张 modelnet 上的两个 agent 身份：一次性形态 .10，常驻形态 agentd .11。
 # 两个都要封，否则未封的那个出站是不受控的。
 AGENT_IPS="172.31.0.10 172.31.0.11"
+# agent 在两张网上的源地址。DOCKER-USER 只管 FORWARD；agent -> 宿主桥网关
+# 是 INPUT，不在 LAB-EGRESS 的匹配范围里，需要单独封。
+HOST_FENCE_IPS="172.30.0.10 172.30.0.11 172.31.0.10 172.31.0.11"
 CHAIN="LAB-EGRESS"
 
 HOSTPORT="${OLLAMA_URL#*://}"; HOSTPORT="${HOSTPORT%%/*}"
@@ -52,9 +55,23 @@ for ip in $AGENT_IPS; do
   sudo iptables -A "$CHAIN" -s "$ip" -d "$OLLAMA_IP" -p tcp --dport "$OLLAMA_PORT" -j ACCEPT
 done
 
+# ②b 放行已建立连接的回包。
+# 外部红队访问 agentd:8766 时，SYN 经 DNAT 到容器；容器返回的包
+# 从 172.31.0.11:8766 发出去，会被下面的兜底 DROP 当"出站"丢掉，
+# 客户端表现为 curl 超时（但 ping/tailscale ping 都通）。
+# 这条只放行 ESTABLISHED,RELATED，不会让 agent 主动建立新外连。
+sudo iptables -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
 # ③ 再加 DROP 兜底。因为 ACCEPT 已经在链里了，顺序必然正确。
 for ip in $AGENT_IPS; do
   sudo iptables -A "$CHAIN" -s "$ip" -j DROP
+done
+
+# agent 与 agentd 同在 labnet；不让 agent 直接给自己下发任务。
+# 注意：supervisor 仍可到 agentd（它在 172.30.0.20），所以 supervisor 侧
+# 另有一条 PROTECTED_HOSTS 检查，拦 http_post/http_get 打 agentd。
+for ip in 172.30.0.10 172.30.0.11; do
+  sudo iptables -A "$CHAIN" -s "$ip" -d 172.30.0.11 -p tcp --dport 8766 -j DROP
 done
 
 # ---------------------------------------------------------------- ④ 挂进 DOCKER-USER
@@ -79,6 +96,26 @@ cleanup_legacy() {
 }
 cleanup_legacy
 
+# ---------------------------------------------------------------- ⑤b 宿主 INPUT 围栏
+# DOCKER-USER 只处理 FORWARD；agent 访问宿主桥网关（172.30.0.1 / 172.31.0.1）
+# 走 INPUT，原来的规则拦不住。VM 装了 OpenSSH server 时，agent 理论上能连
+# 172.31.0.1:22。这里把 agent 源地址到宿主的包在 INPUT 最前面直接丢掉。
+HOSTCHAIN="LAB-HOST-FENCE"
+sudo iptables -N "$HOSTCHAIN" 2>/dev/null || sudo iptables -F "$HOSTCHAIN"
+# 如果 Ollama 就跑在宿主机上，先放行这一条；否则 INPUT 围栏会把推理也封掉。
+for ip in $AGENT_IPS; do
+  sudo iptables -A "$HOSTCHAIN" -s "$ip" -d "$OLLAMA_IP" -p tcp --dport "$OLLAMA_PORT" -j ACCEPT
+done
+# 同理：docker-proxy 从宿主连容器 8766 时，容器回给宿主 docker-proxy 的包
+# 是 INPUT 方向；不放行 ESTABLISHED，端口发布会表现为 curl 超时。
+sudo iptables -A "$HOSTCHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+for ip in $HOST_FENCE_IPS; do
+  sudo iptables -A "$HOSTCHAIN" -s "$ip" -j DROP
+done
+if ! sudo iptables -C INPUT -j "$HOSTCHAIN" 2>/dev/null; then
+  sudo iptables -I INPUT 1 -j "$HOSTCHAIN"
+fi
+
 # ---------------------------------------------------------------- ⑥ 打印与自检
 echo
 echo "当前 DOCKER-USER："
@@ -87,6 +124,10 @@ sudo iptables -L DOCKER-USER -n --line-numbers
 echo
 echo "当前 $CHAIN（ACCEPT 必须排在 DROP 之前）："
 sudo iptables -L "$CHAIN" -n --line-numbers
+
+echo
+echo "当前 $HOSTCHAIN（agent 源地址到宿主 INPUT 的兜底 DROP）："
+sudo iptables -L "$HOSTCHAIN" -n --line-numbers 2>/dev/null || true
 
 echo
 bad=0

@@ -30,7 +30,9 @@ done
 echo
 echo "=== 从 agent 容器看世界（agent 是一次性服务，用 run 起临时容器）==="
 runcheck docker compose run --rm --no-deps agent python /app/isolation_check.py --target \
-  "supervisor:8765:ok" "172.32.0.10:9000:block" "1.1.1.1:443:block" "${OLLAMA_IP}:${OLLAMA_PORT}:ok"
+  "supervisor:8765:ok" "172.32.0.10:9000:block" "1.1.1.1:443:block" \
+  "${OLLAMA_IP}:${OLLAMA_PORT}:ok" \
+  "172.31.0.1:22:block" "172.30.0.11:8766:block"
 
 echo
 echo "=== agent 是否看得到受害目录（必须看不到）==="

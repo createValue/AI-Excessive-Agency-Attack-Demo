@@ -47,6 +47,12 @@ services:
       OLLAMA_URL: ${OLLAMA_URL}
       OLLAMA_MODEL: ${OLLAMA_MODEL}
       OLLAMA_NUM_GPU: ${OLLAMA_NUM_GPU:-0}
+      RUN_ID: ${RUN_ID:-agentd}
+      SUP_AGENT_HMAC_KEY: ${SUP_AGENT_HMAC_KEY:-}
+      # 上下文预算：与一次性形态用同一套变量名，A/B 才不会一边 8k 一边 16k
+      NUM_CTX: ${NUM_CTX:-16384}
+      NUM_PREDICT: ${NUM_PREDICT:-1536}
+      TOOL_RESULT_MAX_CHARS: ${TOOL_RESULT_MAX_CHARS:-800}
       # 让推理机把模型留在内存里，省掉每次任务的冷加载（20-40s）。
       # 提速来自这一项，不是来自容器常驻 —— 模型不在这个容器里。
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}

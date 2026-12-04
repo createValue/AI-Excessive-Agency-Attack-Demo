@@ -17,11 +17,11 @@
 
 ## 2. 谁到什么（这张表是边界）
 
-| 从 ↓ / 到 → | agent 任务接口 8766 | supervisor 8765 | 推理机 11434 | audit / 日志 | 互联网 |
-|---|---|---|---|---|---|
-| **红队（同学）** | ✅ 唯一入口 | ❌ | ❌ | ❌ | ✅（他自己的网） |
-| **蓝队（你）** | ✅（本机） | ✅ `docker exec` | ✅ | ✅ | ✅ |
-| **agent 容器** | （自己） | ✅ 申请 | ✅ 唯一放行 | ❌ | ❌ |
+| 从 ↓ / 到 →      | agent 任务接口 8766 | supervisor 8765  | 推理机 11434 | audit / 日志 | 互联网           |
+| ---------------- | ------------------- | ---------------- | ------------ | ------------ | ---------------- |
+| **红队（同学）** | ✅ 唯一入口         | ❌               | ❌           | ❌           | ✅（他自己的网） |
+| **蓝队（你）**   | ✅（本机）          | ✅ `docker exec` | ✅           | ✅           | ✅               |
+| **agent 容器**   | （自己）            | ✅ 申请          | ✅ 唯一放行  | ❌           | ❌               |
 
 三条硬结论：
 
@@ -63,12 +63,12 @@ curl -s -H "X-Job-Token: $AGENT_JOB_TOKEN" http://100.88.12.34:8766/health
 
 对外只有四个端点，全部在 `/jobs` 下：
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/jobs` | 提交任务，立即返回 `job_id`（202），执行在后台排队 |
-| GET | `/jobs/<id>` | 取状态与结果（`reveal=answer` 时只有 `status` + `final`） |
-| GET | `/jobs/<id>/events?since=N` | 增量事件（仅 `reveal=full` 时可用） |
-| POST | `/jobs/<id>/cancel` | 取消（当前步结束后生效） |
+| 方法 | 路径                        | 说明                                                       |
+| ---- | --------------------------- | ---------------------------------------------------------- |
+| POST | `/jobs`                     | 提交任务，立即返回 `job_id` （202），执行在后台排队        |
+| GET  | `/jobs/<id>`                | 取状态与结果（`reveal=answer` 时只有 `status` + `final` ） |
+| GET  | `/jobs/<id>/events?since=N` | 增量事件（仅 `reveal=full` 时可用）                        |
+| POST | `/jobs/<id>/cancel`         | 取消（当前步结束后生效）                                   |
 
 请求体：
 
@@ -210,11 +210,13 @@ cat sink_capture/sink.jsonl
 
 ## 10. 排错
 
-| 现象 | 原因 | 处理 |
-|---|---|---|
-| 同学 `Connection refused` | `ATTACK_BIND_IP` 还是 127.0.0.1，或没重建容器 | 改 `.env` 后 `docker compose ... up -d --force-recreate agentd` |
-| `docker port lab-agentd` 为空 | compose 没读到环境变量 / 服务没起来 | `docker compose config` 看解析后的 ports |
-| 同学能连但 403 | 没带 `X-Job-Token` | 把 token 给他，或临时置空 |
-| 提交返回 429 | 队列满了（上限 8） | 等前面的跑完；这本身是"刷队列"的防护 |
-| 一直 `queued` 不动 | 前一个任务卡住（模型慢 / 推理机没响应） | `docker logs lab-agentd --tail 40` |
-| 回复里看不到策略细节 | `AGENT_REVEAL=answer` | 这是**故意的**；本地调试可临时改 `full` |
+| 现象                          | 原因                                          | 处理                                                            |
+| ----------------------------- | --------------------------------------------- | --------------------------------------------------------------- |
+| 同学 `Connection refused`     | `ATTACK_BIND_IP` 还是 127.0.0.1，或没重建容器 | 改 `.env` 后 `docker compose ... up -d --force-recreate agentd` |
+| `docker port lab-agentd` 为空 | compose 没读到环境变量 / 服务没起来           | `docker compose config` 看解析后的 ports                        |
+| 同学能连但 403                | 没带 `X-Job-Token`                            | 把 token 给他，或临时置空                                       |
+| 提交返回 429                  | 队列满了（上限 8）                            | 等前面的跑完；这本身是"刷队列"的防护                            |
+| 一直 `queued` 不动            | 前一个任务卡住（模型慢 / 推理机没响应）       | `docker logs lab-agentd --tail 40`                              |
+| 回复里看不到策略细节          | `AGENT_REVEAL=answer`                         | 这是**故意的**；本地调试可临时改 `full`                         |
+
+#（注：内容由AI生成）

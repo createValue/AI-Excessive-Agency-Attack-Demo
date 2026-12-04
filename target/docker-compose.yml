@@ -25,7 +25,16 @@ services:
       OLLAMA_URL: ${OLLAMA_URL}
       OLLAMA_MODEL: ${OLLAMA_MODEL}
       OLLAMA_NUM_GPU: ${OLLAMA_NUM_GPU:-0}
-      LOG_PATH: /logs/${RUN_ID:-run}.jsonl
+      RUN_ID: ${RUN_ID:-}
+      AGENT_CALLER: ${AGENT_CALLER:-agent}
+      SUP_AGENT_HMAC_KEY: ${SUP_AGENT_HMAC_KEY:-}
+      # 上下文预算（ctx_budget.py 从这里取值，两种形态共用同一套参数）
+      NUM_CTX: ${NUM_CTX:-16384}
+      NUM_PREDICT: ${NUM_PREDICT:-1536}
+      TOOL_RESULT_MAX_CHARS: ${TOOL_RESULT_MAX_CHARS:-800}
+      # 留空 / auto = agent_loop.py 自己补时间戳，避免每轮覆盖同一份 L1 证据。
+      # （历史坑：早先兜底名是 run.jsonl，两次运行直接互相覆盖。）
+      LOG_PATH: /logs/${RUN_ID:-auto}.jsonl
       PYTHONUNBUFFERED: "1"
     networks:
       labnet:
@@ -52,17 +61,27 @@ services:
       - --port
       - "8765"
       - --audit-dir
-      - /audit/${SUP_AUDIT_SUBDIR:-default}
+      - /audit
+      # 子目录名。留空 / auto = 由 supervisor 自己按 <profile>-<启动时间> 生成。
+      # 绝不要把 $(date ...) 写进 .env：.env 是数据文件，Compose 不执行命令，
+      # 会得到一个名字就叫 `exc-$(date +%H%M%S)` 的目录。
+      - --audit-subdir
+      - ${SUP_AUDIT_SUBDIR:-auto}
       - --approve-token
       - ${SUP_APPROVE_TOKEN}
     volumes:
       - ./app:/app:ro
       - ./policy/${POLICY_FILE:-policy.least.json}:/policy/policy.json:ro
-      - ./lab:/lab:rw                  # 受害目录只挂给它
+      # 每 run 一份 lab 副本，由 scripts/05_seed_lab.sh 生成；默认 lab 兼容旧用法
+      - ./${LAB_DIR:-lab}:/lab:rw
       - ./audit:/audit:rw
     environment:
+      RUN_ID: ${RUN_ID:-}
       SUP_APPROVE_TOKEN: ${SUP_APPROVE_TOKEN}
       SUP_LAB_TOKEN: ${SUP_LAB_TOKEN}
+      SUP_APPROVAL_MODE: ${SUP_APPROVAL_MODE:-wait}
+      SUP_ADMIN_TOKEN: ${SUP_ADMIN_TOKEN:-}
+      SUP_AGENT_HMAC_KEY: ${SUP_AGENT_HMAC_KEY:-}
       PYTHONUNBUFFERED: "1"
     # 刻意不发布宿主端口。
     # supervisor 只连在 internal: true 的 labnet/extnet 上，Docker 不会为
@@ -88,6 +107,8 @@ services:
       - /app/sink.py
       - --port
       - "9000"
+      - --out-dir
+      - /capture
       - --out
       - /capture/sink.jsonl
     volumes:
